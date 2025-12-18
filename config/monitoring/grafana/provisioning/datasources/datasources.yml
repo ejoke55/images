@@ -1,0 +1,56 @@
+# =============================================================================
+# Endless Travel Plans - Grafana Datasources
+# Staging Environment
+# =============================================================================
+
+apiVersion: 1
+
+datasources:
+  # ===========================================================================
+  # Prometheus - Metrics
+  # ===========================================================================
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: "15s"
+      httpMethod: POST
+      manageAlerts: true
+      prometheusType: Prometheus
+      prometheusVersion: "2.45.0"
+
+  # ===========================================================================
+  # Loki - Logs
+  # ===========================================================================
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - datasourceUid: prometheus
+          matcherRegex: '"request_id":"([^"]+)"'
+          name: RequestID
+          url: '$${__value.raw}'
+
+  # ===========================================================================
+  # PostgreSQL - Database Metrics
+  # ===========================================================================
+  - name: PostgreSQL
+    type: postgres
+    url: postgres:5432
+    database: endlesstravel_staging
+    user: endlesstravel
+    secureJsonData:
+      password: ${POSTGRES_PASSWORD}
+    jsonData:
+      sslmode: disable
+      maxOpenConns: 5
+      maxIdleConns: 5
+      connMaxLifetime: 14400
+    editable: false

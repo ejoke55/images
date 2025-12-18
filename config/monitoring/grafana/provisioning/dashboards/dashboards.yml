@@ -1,0 +1,18 @@
+# =============================================================================
+# Endless Travel Plans - Grafana Dashboard Provisioning
+# Staging Environment
+# =============================================================================
+
+apiVersion: 1
+
+providers:
+  - name: 'Endless Travel Plans Dashboards'
+    orgId: 1
+    folder: 'Staging'
+    folderUid: 'staging'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

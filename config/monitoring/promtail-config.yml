@@ -1,0 +1,179 @@
+# =============================================================================
+# Endless Travel Plans - Promtail Configuration
+# Log Collection Agent for Staging Environment
+# =============================================================================
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    tenant_id: staging
+    batchwait: 1s
+    batchsize: 1048576
+    timeout: 10s
+
+scrape_configs:
+  # ===========================================================================
+  # Application Logs
+  # ===========================================================================
+  - job_name: application
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: endlesstravel-app
+          environment: staging
+          __path__: /var/log/app/*.log
+    pipeline_stages:
+      - json:
+          expressions:
+            level: level
+            message: message
+            timestamp: time
+            request_id: request_id
+            user_id: user_id
+            path: path
+            method: method
+            status: status
+            duration: duration
+      - labels:
+          level:
+          request_id:
+          method:
+          status:
+      - timestamp:
+          source: timestamp
+          format: RFC3339
+      - output:
+          source: message
+
+  # ===========================================================================
+  # Nginx Access Logs
+  # ===========================================================================
+  - job_name: nginx-access
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: nginx-access
+          environment: staging
+          __path__: /var/log/nginx/access.log
+    pipeline_stages:
+      - json:
+          expressions:
+            time_local: time_local
+            remote_addr: remote_addr
+            request: request
+            status: status
+            body_bytes_sent: body_bytes_sent
+            request_time: request_time
+            http_referrer: http_referrer
+            http_user_agent: http_user_agent
+            request_id: request_id
+      - labels:
+          status:
+          request_id:
+      - metrics:
+          http_request_total:
+            type: Counter
+            description: "Total HTTP requests"
+            source: status
+            config:
+              action: inc
+
+  # ===========================================================================
+  # Nginx Error Logs
+  # ===========================================================================
+  - job_name: nginx-error
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: nginx-error
+          environment: staging
+          __path__: /var/log/nginx/error.log
+    pipeline_stages:
+      - regex:
+          expression: '^(?P<timestamp>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<pid>\d+)#(?P<tid>\d+): (?P<message>.*)$'
+      - labels:
+          level:
+      - timestamp:
+          source: timestamp
+          format: '2006/01/02 15:04:05'
+
+  # ===========================================================================
+  # Docker Container Logs
+  # ===========================================================================
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: 'container_name'
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: 'logstream'
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_project']
+        target_label: 'compose_project'
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        target_label: 'compose_service'
+    pipeline_stages:
+      - json:
+          expressions:
+            log: log
+            stream: stream
+            time: time
+      - output:
+          source: log
+
+  # ===========================================================================
+  # Host System Logs
+  # ===========================================================================
+  - job_name: system
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: system
+          environment: staging
+          __path__: /var/log/host/syslog
+    pipeline_stages:
+      - regex:
+          expression: '^(?P<timestamp>\w+ \d+ \d+:\d+:\d+) (?P<hostname>\S+) (?P<service>\S+)\[(?P<pid>\d+)\]: (?P<message>.*)$'
+      - labels:
+          service:
+      - timestamp:
+          source: timestamp
+          format: 'Jan 2 15:04:05'
+
+  # ===========================================================================
+  # Security/Auth Logs
+  # ===========================================================================
+  - job_name: auth
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: auth
+          environment: staging
+          __path__: /var/log/host/auth.log
+    pipeline_stages:
+      - regex:
+          expression: '^(?P<timestamp>\w+ \d+ \d+:\d+:\d+) (?P<hostname>\S+) (?P<service>\S+)\[(?P<pid>\d+)\]: (?P<message>.*)$'
+      - labels:
+          service:
+      - match:
+          selector: '{job="auth"} |~ "Failed|Invalid|Accepted"'
+          stages:
+            - metrics:
+                auth_events_total:
+                  type: Counter
+                  description: "Authentication events"
+                  config:
+                    action: inc
